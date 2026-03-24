@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pixel RPG - Class Battle</title>
+  <style>
+    :root {
+      --bg: #111827;
+      --panel: #1f2937;
+      --panel-2: #0f172a;
+      --text: #e5e7eb;
+      --accent: #22d3ee;
+      --good: #34d399;
+      --warn: #f59e0b;
+      --bad: #ef4444;
+      --tile: 24px;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Consolas", "Courier New", monospace;
+      background: var(--bg);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      min-height: 100vh;
+      padding: 16px;
+    }
+
+    .game-wrap {
+      width: min(980px, 100%);
+      display: grid;
+      gap: 12px;
+    }
+
+    .row {
+      display: grid;
+      gap: 12px;
+      grid-template-columns: 1.1fr 1fr;
+    }
+
+    @media (max-width: 900px) {
+      .row { grid-template-columns: 1fr; }
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 2px solid #334155;
+      border-radius: 10px;
+      padding: 12px;
+    }
+
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: 18px; color: var(--accent); margin-bottom: 8px; }
+    h2 { font-size: 15px; margin-bottom: 6px; }
+
+    canvas {
+      width: 100%;
+      image-rendering: pixelated;
+      border: 2px solid #334155;
+      border-radius: 8px;
+      background: #0b1020;
+      display: block;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .box {
+      background: var(--panel-2);
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 8px;
+      min-height: 80px;
+    }
+
+    .controls button, .class-grid button, .end-actions button {
+      background: #1d4ed8;
+      border: 1px solid #60a5fa;
+      color: #f8fafc;
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .controls button:hover, .class-grid button:hover, .end-actions button:hover {
+      filter: brightness(1.12);
+    }
+    .controls button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(80px, 1fr));
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .class-grid {
+      margin-top: 10px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(120px, 1fr));
+      gap: 8px;
+    }
+
+    .log {
+      height: 180px;
+      overflow-y: auto;
+      background: #020617;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 8px;
+      line-height: 1.25;
+      font-size: 13px;
+      white-space: pre-wrap;
+    }
+
+    .tiny { font-size: 12px; color: #cbd5e1; }
+    .good { color: var(--good); }
+    .bad { color: var(--bad); }
+    .warn { color: var(--warn); }
+
+    .overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.78);
+      display: none;
+      place-items: center;
+      padding: 16px;
+    }
+
+    .overlay.show { display: grid; }
+
+    .modal {
+      width: min(560px, 95vw);
+      background: var(--panel);
+      border: 2px solid #334155;
+      border-radius: 12px;
+      padding: 16px;
+    }
+
+    .end-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+      flex-wrap: wrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="game-wrap">
+    <div class="panel">
+      <h1>Pixel RPG Arena</h1>
+      <p class="tiny">
+        Move with <b>WASD</b> (or ASWD). Walk into enemy tiles to battle. Win 5 encounters to clear the game.
+      </p>
+    </div>
+
+    <div class="row">
+      <div class="panel">
+        <canvas id="map" width="480" height="288" aria-label="pixel map"></canvas>
+      </div>
+
+      <div class="panel">
+        <h2>Party & Battle</h2>
+        <div class="grid-2">
+          <div class="box" id="playerStats">Choose a class to begin.</div>
+          <div class="box" id="enemyStats">No active battle.</div>
+        </div>
+        <div class="controls">
+          <button id="lightBtn" disabled>Light Attack</button>
+          <button id="heavyBtn" disabled>Heavy Attack</button>
+          <button id="specialBtn" disabled>Special Attack</button>
+        </div>
+        <p class="tiny" style="margin-top:8px;">
+          Every turn: +5 stamina for player and enemy. If stamina/resource is too low, action is skipped.
+        </p>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Battle Log</h2>
+      <div class="log" id="log"></div>
+    </div>
+  </div>
+
+  <div class="overlay show" id="classOverlay">
+    <div class="modal">
+      <h2>Choose Your Job (Class)</h2>
+      <p class="tiny" style="margin-top:6px;">
+        All classes inherit from <b>Player</b> and <b>Character</b>. Enemies inherit from <b>Character</b> too.
+      </p>
+      <div class="class-grid">
+        <button data-class="Archer">Archer</button>
+        <button data-class="Warrior">Warrior</button>
+        <button data-class="Mage">Mage</button>
+        <button data-class="Rogue">Rogue</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="endOverlay">
+    <div class="modal">
+      <h2 id="endTitle">Game Over</h2>
+      <p id="endMessage" class="tiny" style="margin-top:8px;"></p>
+      <div class="end-actions">
+        <button id="restartBtn">Restart</button>
+        <button id="exitBtn">Exit</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // --------- Core RPG OOP Model (with inheritance) ----------
+    class Character {
+      constructor(name, hp, attack, defense, stamina, lightCost, heavyCost) {
+        this.name = name;
+        this.maxHp = hp;
+        this.hp = hp;
+        this.attack = attack;
+        this.defense = defense;
+        this.maxStamina = stamina;
+        this.stamina = stamina;
+        this.lightCost = lightCost;
+        this.heavyCost = heavyCost;
+      }
+
+      regenStamina(amount = 5) {
+        this.stamina = Math.min(this.maxStamina, this.stamina + amount);
+      }
+
+      takeDamage(rawDamage) {
+        const reduced = Math.max(1, rawDamage - this.defense);
+        this.hp = Math.max(0, this.hp - reduced);
+        return reduced;
+      }
+
+      isAlive() {
+        return this.hp > 0;
+      }
+    }
+
+    class Player extends Character {
+      constructor(name, hp, attack, defense, stamina, lightCost, heavyCost, mana = 0, arrows = 0) {
+        super(name, hp, attack, defense, stamina, lightCost, heavyCost);
+        this.mana = mana;
+        this.maxMana = mana;
+        this.arrows = arrows;
+        this.maxArrows = arrows;
+      }
+
+      lightAttack(target) {
+        if (this.stamina < this.lightCost) return { skipped: true, reason: "Not enough stamina for light attack." };
+        this.stamina -= this.lightCost;
+        const dmg = target.takeDamage(this.attack + 2);
+        return { skipped: false, damage: dmg, text: `${this.name} uses Light Attack for ${dmg} damage.` };
+      }
+
+      heavyAttack(target) {
+        if (this.stamina < this.heavyCost) return { skipped: true, reason: "Not enough stamina for heavy attack." };
+        this.stamina -= this.heavyCost;
+        const dmg = target.takeDamage(this.attack + 8);
+        return { skipped: false, damage: dmg, text: `${this.name} uses Heavy Attack for ${dmg} damage.` };
+      }
+
+      specialAttack(target) {
+        return { skipped: true, reason: "No special attack implemented." };
+      }
+    }
+
+    class Archer extends Player {
+      constructor() {
+        super("Archer", 95, 18, 5, 50, 8, 15, 0, 18);
+      }
+      specialAttack(target) {
+        const staminaCost = 10;
+        if (this.stamina < staminaCost) return { skipped: true, reason: "Not enough stamina for Arrow Shot." };
+        if (this.arrows <= 0) return { skipped: true, reason: "No arrows left." };
+        this.stamina -= staminaCost;
+        this.arrows -= 1;
+        const dmg = target.takeDamage(this.attack + 12);
+        return { skipped: false, damage: dmg, text: `${this.name} fires Piercing Arrow (${this.arrows} arrows left) for ${dmg} damage.` };
+      }
+    }
+
+    class Warrior extends Player {
+      constructor() {
+        super("Warrior", 130, 14, 9, 60, 6, 14, 0, 0);
+      }
+      specialAttack(target) {
+        const staminaCost = 20;
+        if (this.stamina < staminaCost) return { skipped: true, reason: "Not enough stamina for Shield Bash." };
+        this.stamina -= staminaCost;
+        const dmg = target.takeDamage(this.attack + 16);
+        return { skipped: false, damage: dmg, text: `${this.name} uses Shield Bash for ${dmg} damage.` };
+      }
+    }
+
+    class Mage extends Player {
+      constructor() {
+        super("Mage", 85, 12, 4, 45, 7, 12, 36, 0);
+      }
+      specialAttack(target) {
+        const staminaCost = 6;
+        const manaCost = 10;
+        if (this.stamina < staminaCost) return { skipped: true, reason: "Not enough stamina for Fireball." };
+        if (this.mana < manaCost) return { skipped: true, reason: "Not enough mana." };
+        this.stamina -= staminaCost;
+        this.mana -= manaCost;
+        const dmg = target.takeDamage(this.attack + 18);
+        return { skipped: false, damage: dmg, text: `${this.name} casts Fireball (${this.mana} mana left) for ${dmg} damage.` };
+      }
+    }
+
+    class Rogue extends Player {
+      constructor() {
+        super("Rogue", 100, 16, 6, 55, 6, 13, 0, 0);
+      }
+      specialAttack(target) {
+        const staminaCost = 12;
+        if (this.stamina < staminaCost) return { skipped: true, reason: "Not enough stamina for Backstab." };
+        this.stamina -= staminaCost;
+        const dmg = target.takeDamage(this.attack + 14);
+        return { skipped: false, damage: dmg, text: `${this.name} lands Backstab for ${dmg} damage.` };
+      }
+    }
+
+    class Enemy extends Character {
+      constructor(name, hp, attack, defense, stamina, lightCost, heavyCost, isBoss = false) {
+        super(name, hp, attack, defense, stamina, lightCost, heavyCost);
+        this.isBoss = isBoss;
+      }
+
+      lightAttack(target) {
+        if (this.stamina < this.lightCost) return { skipped: true, reason: `${this.name} has low stamina and skips.` };
+        this.stamina -= this.lightCost;
+        const dmg = target.takeDamage(this.attack + 1);
+        return { skipped: false, damage: dmg, text: `${this.name} slashes for ${dmg} damage.` };
+      }
+
+      heavyAttack(target) {
+        if (this.stamina < this.heavyCost) return this.lightAttack(target);
+        this.stamina -= this.heavyCost;
+        const dmg = target.takeDamage(this.attack + (this.isBoss ? 14 : 9));
+        return { skipped: false, damage: dmg, text: `${this.name} uses Heavy Strike for ${dmg} damage.` };
+      }
+
+      chooseAction(target) {
+        if (this.stamina >= this.heavyCost && Math.random() > 0.5) return this.heavyAttack(target);
+        return this.lightAttack(target);
+      }
+    }
+
+    // --------- Enemy Factory (5 encounters, last is boss) ----------
+    function createEnemySet() {
+      return [
+        new Enemy("Slime", 55, 8, 2, 35, 6, 12, false),
+        new Enemy("Bandit", 72, 11, 3, 40, 7, 14, false),
+        new Enemy("Goblin Chief", 90, 13, 4, 45, 8, 15, false),
+        new Enemy("Shadow Knight", 120, 15, 6, 50, 9, 16, false),
+        new Enemy("Ancient Dragon (Boss)", 180, 20, 8, 70, 10, 20, true)
+      ];
+    }
+
+    // --------- Game State ----------
+    const canvas = document.getElementById("map");
+    const ctx = canvas.getContext("2d");
+    const logEl = document.getElementById("log");
+    const playerStatsEl = document.getElementById("playerStats");
+    const enemyStatsEl = document.getElementById("enemyStats");
+    const classOverlay = document.getElementById("classOverlay");
+    const endOverlay = document.getElementById("endOverlay");
+    const endTitle = document.getElementById("endTitle");
+    const endMessage = document.getElementById("endMessage");
+    const lightBtn = document.getElementById("lightBtn");
+    const heavyBtn = document.getElementById("heavyBtn");
+    const specialBtn = document.getElementById("specialBtn");
+    const restartBtn = document.getElementById("restartBtn");
+    const exitBtn = document.getElementById("exitBtn");
+
+    const tile = 24;
+    const cols = canvas.width / tile;
+    const rows = canvas.height / tile;
+
+    const state = {
+      running: true,
+      inBattle: false,
+      player: null,
+      enemyList: [],
+      activeEnemy: null,
+      enemiesDefeated: 0,
+      playerPos: { x: 1, y: 1 },
+      encounterTiles: []
+    };
+
+    function log(msg, cls = "") {
+      const line = document.createElement("div");
+      if (cls) line.className = cls;
+      line.textContent = msg;
+      logEl.appendChild(line);
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    function setupEncounters() {
+      state.encounterTiles = [
+        { x: 5, y: 2, cleared: false, idx: 0 },
+        { x: 10, y: 4, cleared: false, idx: 1 },
+        { x: 15, y: 3, cleared: false, idx: 2 },
+        { x: 8, y: 8, cleared: false, idx: 3 },
+        { x: 17, y: 9, cleared: false, idx: 4 }
+      ];
+    }
+
+    function updateStats() {
+      if (!state.player) {
+        playerStatsEl.textContent = "Choose a class to begin.";
+      } else {
+        const p = state.player;
+        playerStatsEl.innerHTML =
+          `<b>${p.name}</b><br>` +
+          `HP: ${p.hp}/${p.maxHp}<br>` +
+          `ATK: ${p.attack} | DEF: ${p.defense}<br>` +
+          `Stamina: ${p.stamina}/${p.maxStamina}<br>` +
+          `Mana: ${p.maxMana ? p.mana + "/" + p.maxMana : "N/A"}<br>` +
+          `Arrows: ${p.maxArrows ? p.arrows + "/" + p.maxArrows : "N/A"}<br>` +
+          `Defeated: ${state.enemiesDefeated}/5`;
+      }
+
+      if (!state.activeEnemy) {
+        enemyStatsEl.textContent = "No active battle.";
+      } else {
+        const e = state.activeEnemy;
+        enemyStatsEl.innerHTML =
+          `<b>${e.name}</b><br>` +
+          `HP: ${e.hp}/${e.maxHp}<br>` +
+          `ATK: ${e.attack} | DEF: ${e.defense}<br>` +
+          `Stamina: ${e.stamina}/${e.maxStamina}<br>` +
+          `${e.isBoss ? "<span class='warn'>Boss Encounter</span>" : "Normal Encounter"}`;
+      }
+    }
+
+    function setBattleButtons(enabled) {
+      lightBtn.disabled = !enabled;
+      heavyBtn.disabled = !enabled;
+      specialBtn.disabled = !enabled;
+    }
+
+    function drawMap() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const even = (x + y) % 2 === 0;
+          ctx.fillStyle = even ? "#123047" : "#0f2234";
+          ctx.fillRect(x * tile, y * tile, tile, tile);
+        }
+      }
+
+      // Encounter tiles (enemies)
+      for (const eTile of state.encounterTiles) {
+        if (eTile.cleared) continue;
+        ctx.fillStyle = eTile.idx === 4 ? "#dc2626" : "#f59e0b";
+        ctx.fillRect(eTile.x * tile + 5, eTile.y * tile + 5, tile - 10, tile - 10);
+      }
+
+      // Player tile
+      if (state.player) {
+        ctx.fillStyle = "#22d3ee";
+        ctx.fillRect(state.playerPos.x * tile + 4, state.playerPos.y * tile + 4, tile - 8, tile - 8);
+      }
+    }
+
+    function pickPlayer(job) {
+      if (job === "Archer") return new Archer();
+      if (job === "Warrior") return new Warrior();
+      if (job === "Mage") return new Mage();
+      return new Rogue();
+    }
+
+    function startGame(job) {
+      state.player = pickPlayer(job);
+      state.enemyList = createEnemySet();
+      state.activeEnemy = null;
+      state.enemiesDefeated = 0;
+      state.playerPos = { x: 1, y: 1 };
+      state.inBattle = false;
+      state.running = true;
+      setupEncounters();
+      classOverlay.classList.remove("show");
+      endOverlay.classList.remove("show");
+      logEl.innerHTML = "";
+      log(`You chose ${state.player.name}. Explore and fight all 5 enemies!`, "good");
+      setBattleButtons(false);
+      updateStats();
+      drawMap();
+    }
+
+    function beginBattle(encounterIdx) {
+      state.activeEnemy = state.enemyList[encounterIdx];
+      state.inBattle = true;
+      setBattleButtons(true);
+      log(`Encounter started: ${state.activeEnemy.name}!`, state.activeEnemy.isBoss ? "warn" : "");
+      updateStats();
+    }
+
+    function afterEachTurn() {
+      state.player.regenStamina(5);
+      if (state.activeEnemy) state.activeEnemy.regenStamina(5);
+    }
+
+    function resolveEnemyTurn() {
+      if (!state.activeEnemy || !state.activeEnemy.isAlive()) return;
+      const result = state.activeEnemy.chooseAction(state.player);
+      if (result.skipped) log(result.reason, "warn");
+      else log(result.text, "bad");
+      afterEachTurn();
+      updateStats();
+      checkBattleEnd();
+    }
+
+    function playerAction(actionType) {
+      if (!state.inBattle || !state.activeEnemy || !state.player.isAlive()) return;
+      let result;
+      if (actionType === "light") result = state.player.lightAttack(state.activeEnemy);
+      else if (actionType === "heavy") result = state.player.heavyAttack(state.activeEnemy);
+      else result = state.player.specialAttack(state.activeEnemy);
+
+      if (result.skipped) {
+        log(result.reason, "warn");
+      } else {
+        log(result.text, "good");
+      }
+
+      afterEachTurn();
+      updateStats();
+      if (!checkBattleEnd()) resolveEnemyTurn();
+    }
+
+    function checkBattleEnd() {
+      if (!state.player.isAlive()) {
+        gameOver(false, "You were defeated. Your adventure ends here.");
+        return true;
+      }
+      if (state.activeEnemy && !state.activeEnemy.isAlive()) {
+        log(`${state.activeEnemy.name} defeated!`, "good");
+        state.inBattle = false;
+        setBattleButtons(false);
+        state.enemiesDefeated += 1;
+        const eTile = state.encounterTiles.find(t => t.idx === state.enemyList.indexOf(state.activeEnemy));
+        if (eTile) eTile.cleared = true;
+        state.activeEnemy = null;
+        updateStats();
+        drawMap();
+
+        if (state.enemiesDefeated >= 5) {
+          gameOver(true, "You defeated all enemies, including the boss!");
+          return true;
+        }
+        return true;
+      }
+      return false;
+    }
+
+    function gameOver(win, msg) {
+      state.running = false;
+      state.inBattle = false;
+      setBattleButtons(false);
+      endTitle.textContent = win ? "Victory!" : "Game Over";
+      endMessage.textContent = `${msg} Choose Restart to pick a new class, or Exit to close this run.`;
+      endOverlay.classList.add("show");
+    }
+
+    function tryMove(dx, dy) {
+      if (!state.running || state.inBattle || !state.player) return;
+      const nx = Math.max(0, Math.min(cols - 1, state.playerPos.x + dx));
+      const ny = Math.max(0, Math.min(rows - 1, state.playerPos.y + dy));
+      state.playerPos.x = nx;
+      state.playerPos.y = ny;
+      drawMap();
+
+      const encounter = state.encounterTiles.find(e => !e.cleared && e.x === nx && e.y === ny);
+      if (encounter) beginBattle(encounter.idx);
+    }
+
+    // --------- Input ----------
+    window.addEventListener("keydown", (e) => {
+      const k = e.key.toLowerCase();
+      if (k === "w") tryMove(0, -1);
+      if (k === "a") tryMove(-1, 0);
+      if (k === "s") tryMove(0, 1);
+      if (k === "d") tryMove(1, 0);
+    });
+
+    lightBtn.addEventListener("click", () => playerAction("light"));
+    heavyBtn.addEventListener("click", () => playerAction("heavy"));
+    specialBtn.addEventListener("click", () => playerAction("special"));
+
+    document.querySelectorAll("[data-class]").forEach((btn) => {
+      btn.addEventListener("click", () => startGame(btn.dataset.class));
+    });
+
+    restartBtn.addEventListener("click", () => {
+      endOverlay.classList.remove("show");
+      classOverlay.classList.add("show");
+    });
+
+    exitBtn.addEventListener("click", () => {
+      endOverlay.classList.remove("show");
+      state.running = false;
+      state.inBattle = false;
+      setBattleButtons(false);
+      log("Run exited. Refresh page to play again.", "warn");
+    });
+
+    drawMap();
+    updateStats();
+  </script>
+</body>
+</html>
